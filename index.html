@@ -179,6 +179,18 @@
     color:#c9f7ff;background:rgba(0,229,255,.08);border:1px solid var(--line-soft);
     padding:2px 8px;border-radius:7px;font-size:.9em;word-break:break-all;
   }
+  .download-counter{
+    display:flex;align-items:center;gap:8px;width:fit-content;max-width:100%;
+    margin:15px auto 0;padding:8px 17px;
+    border:1px solid rgba(233,195,92,.45);border-radius:999px;
+    background:rgba(233,195,92,.07);
+    color:var(--muted);font-size:.95rem;font-weight:700;letter-spacing:.04em;
+  }
+  .download-counter[hidden]{display:none}
+  .download-counter .count{
+    color:var(--gold);font-size:1.18rem;font-weight:900;line-height:1;
+    font-variant-numeric:tabular-nums;
+  }
   .trust{
     display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:16px;
   }
@@ -374,6 +386,7 @@
           Download the APK
         </a>
         <p class="file-line">Android installer file: <code>Master Cracker V4.apk</code></p>
+        <p class="download-counter" id="download-counter" aria-live="polite"><span>Downloads:</span> <span class="count" id="download-count">&hellip;</span></p>
         <div class="trust">
           <span><b>●</b> Works fully offline</span>
           <span><b>●</b> Songs never uploaded</span>
@@ -513,6 +526,89 @@
     new IntersectionObserver(function (entries) {
       bar.classList.toggle('show', !entries[0].isIntersecting);
     }, { threshold: 0.15 }).observe(box);
+  })();
+
+  // Simple download counter (Abacus, no account, no cookies).
+  // Page load only reads the count; tapping a download button adds one.
+  // If the counter service is unreachable the line hides itself and
+  // the download works exactly as before.
+  (function () {
+    var counterEl = document.getElementById('download-counter');
+    var countEl = document.getElementById('download-count');
+    if (!counterEl || !countEl || !window.fetch) {
+      if (counterEl) counterEl.hidden = true;
+      return;
+    }
+
+    var COUNTER_PATH = '/pierrelupin1976-png.github.io/master-cracker-v4-apk-downloads';
+    var GET_URL = 'https://abacus.jasoncameron.dev/get' + COUNTER_PATH;
+    var HIT_URL = 'https://abacus.jasoncameron.dev/hit' + COUNTER_PATH;
+
+    var hitDone = false;   // a tap already produced a fresher number
+    var lastTapAt = 0;     // guards against an accidental double-tap
+
+    function show(value) {
+      var n = Number(value);
+      if (!isFinite(n) || n < 0) return false;
+      countEl.textContent = n.toLocaleString('en-US');
+      counterEl.hidden = false;
+      return true;
+    }
+
+    function readValue(response) {
+      return response.json().then(function (data) {
+        return data ? data.value : undefined;
+      });
+    }
+
+    // Read the current count without changing it.
+    var controller = ('AbortController' in window) ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, 6000) : null;
+
+    fetch(GET_URL, {
+      cache: 'no-store',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      signal: controller ? controller.signal : undefined
+    }).then(function (response) {
+      if (timer) clearTimeout(timer);
+      if (hitDone) return;                    // tap result is newer
+      if (response.status === 404) { show(0); return; }  // counter not started yet
+      if (!response.ok) throw new Error('counter read failed');
+      return readValue(response).then(function (value) {
+        if (!hitDone && !show(value)) counterEl.hidden = true;
+      });
+    }).catch(function () {
+      if (timer) clearTimeout(timer);
+      if (!hitDone) counterEl.hidden = true;  // fail quietly, no wrong number
+    });
+
+    // Count one per download tap, on both the main button and the
+    // sticky mobile bar. The download itself is never blocked or delayed.
+    function countDownload() {
+      var now = Date.now();
+      if (now - lastTapAt < 2000) return;
+      lastTapAt = now;
+      fetch(HIT_URL, {
+        cache: 'no-store',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        keepalive: true
+      }).then(function (response) {
+        if (!response.ok) throw new Error('counter hit failed');
+        return readValue(response);
+      }).then(function (value) {
+        if (show(value)) hitDone = true;
+      }).catch(function () {
+        // Counting failed; leave whatever is shown and let the
+        // download carry on untouched.
+      });
+    }
+
+    var buttons = document.querySelectorAll('a[href="Master%20Cracker%20V4.apk"]');
+    Array.prototype.forEach.call(buttons, function (button) {
+      button.addEventListener('click', countDownload);
+    });
   })();
 </script>
 </body>
